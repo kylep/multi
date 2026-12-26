@@ -72,4 +72,4 @@ Each project has its own README. The short version:
 - **robot-battle**: `npm install && npm run dev` — see [apps/games/robot-battle/](apps/games/robot-battle/)
 - **llm-client**: `pnpm install && pnpm dev` — see [apps/llm-client/README.md](apps/llm-client/README.md)
 - **mods**: build scripts per mod — see [apps/mods/](apps/mods/)
-- **xmasblocks**: `pip install -r requirements.txt` — see [apps/xmasblocks/README.md](apps/xmasblocks/README.md)
+- **xmasblocks**: `./generate-phrases.py` — see [apps/xmasblocks/README.md](apps/xmasblocks/README.md)
