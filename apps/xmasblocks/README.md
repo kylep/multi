@@ -6,7 +6,10 @@ They say "Merry Christmas", and "joyeux noel" if you turn them around.
 Scrambling them into something funny is fun. Writing a tool to find the possibilities
 ended up being an interesting puzzle due to the high permutation count.
 
-The best ones so far are in [funniest.md](funniest.md). The winner is **MERRY MOUSTACHE**.
+The best ones so far are in [funniest.md](funniest.md). The winner is **MERRY CHAOS TIME**.
+
+The letters on each block are in `blocks.json`. One block got replaced, and its U is now an L,
+so they can't quite spell "joyeux noel" anymore.
 
 ## Finding phrases
 
@@ -17,7 +20,7 @@ No dependencies, just Python 3.10+.
 ./generate-phrases.py
 
 # Only phrases with a certain word. This is the fun way to use it
-./generate-phrases.py --with moustache
+./generate-phrases.py --with troll
 ./generate-phrases.py --with "my horse" --max-words 4
 
 # Allow up to 2 leftover blocks
