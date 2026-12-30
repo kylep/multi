@@ -40,7 +40,8 @@ Agent runs are sent by agent-platform itself, not from here.
   `parental-controls` never leave pai. A line whose pod can't be identified is
   sent without its text. Add new rules to `PRIVATE` in `host/fluent-bit/pai.lua`.
 - **No privileged pods.** The Kubernetes integration can't read Secrets or
-  ConfigMaps, which costs some host metrics.
+  ConfigMaps, which costs some host metrics. Its `descriptions` scraper must stay
+  off: it sends every workload's environment values.
 
 - **Masking is best effort.** `host/fluent-bit/pai.lua` masks values given to names
   such as password, token, secret and API key, plus URL and `Authorization`

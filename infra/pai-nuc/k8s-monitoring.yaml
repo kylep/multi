@@ -19,7 +19,7 @@ kube-state-metrics:
   enabled: true
   # The default list includes secrets and configmaps, which would need permission
   # to read every one of them.
-  collectors: [cronjobs, daemonsets, deployments, endpoints, ingresses, jobs, namespaces, networkpolicies, nodes, persistentvolumeclaims, persistentvolumes, pods, replicasets, resourcequotas, services, statefulsets]
+  collectors: [cronjobs, daemonsets, deployments, ingresses, jobs, namespaces, nodes, persistentvolumeclaims, persistentvolumes, pods, services, statefulsets]
   # Annotations can hold arbitrary config, so they are never sent.
   metricAnnotationsAllowList: []
   metricLabelsAllowlist:
@@ -31,6 +31,12 @@ kube-state-metrics:
 
 nri-kube-events:
   enabled: true
+  scrapers:
+    # On by default. Sends every object's description, environment values included.
+    descriptions:
+      enabled: false
+    events:
+      enabled: true
 
 nri-metadata-injection:
   enabled: false
