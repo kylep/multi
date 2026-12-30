@@ -5,6 +5,7 @@ reachable as `pai`), including its single-node k3s.
 
 - `bin/bootstrap.sh` — installs/updates everything over SSH; restarts k3s only if something about it changed
 - `bin/host.sh` — just the host services in `host/`, without touching k3s
+- `bin/prune-images.sh` — lists old agent-platform images on pai; `--delete` removes them, keeping what is in use and the newest five of each
 - `bin/kubeconfig.sh` — pulls a local kubeconfig to `~/.kube/pai-nuc.yaml`
 - `k3s-config.yaml` — the k3s server config; bootstrap adds `node-ip` and syncs it to `/etc/rancher/k3s/config.yaml`
 - `manifests/` — workloads, synced to the k3s auto-deploy dir
