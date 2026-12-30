@@ -1,0 +1,11 @@
+[Unit]
+Description=Report drive, temperature and update health
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/pai/host-health.py
+SyslogIdentifier=host-health
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateNetwork=yes

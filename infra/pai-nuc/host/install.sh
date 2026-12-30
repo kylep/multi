@@ -44,6 +44,18 @@ if ! /usr/sbin/iw dev "$WIFI_INTERFACE" get power_save | grep 'Power save: off';
   exit 1
 fi
 
+echo "--> Host health report"
+if ! command -v smartctl > /dev/null; then
+  apt_get update -qq
+  apt_get install -y -qq --no-install-recommends smartmontools
+fi
+sudo install -d /usr/local/lib/pai
+sudo install -m 755 host-health.py /usr/local/lib/pai/host-health.py
+sudo install -m 644 host-health.service host-health.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now host-health.timer
+sudo systemctl start host-health.service
+
 echo "--> Quieter host logs"
 if [ -d /etc/rsyslog.d ]; then # absent on a journal-only install
   sudo install -m 644 rsyslog-quiet.conf /etc/rsyslog.d/10-pai-quiet.conf
