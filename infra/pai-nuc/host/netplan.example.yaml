@@ -1,0 +1,29 @@
+# Template for /etc/netplan/00-installer-config.yaml (root-owned, mode 600).
+# Applied by hand, never by bootstrap.sh. The real values live in
+# ~/.config/pai-nuc/netplan.yaml; 192.0.2.x is a documentation-only range.
+#
+# On pai, use `sudo netplan try`: it rolls back unless you confirm.
+network:
+  version: 2
+  renderer: networkd
+  wifis:
+    wlp58s0:
+      dhcp4: no
+      # Order matters. The router only forwards traffic from the address it has
+      # recorded for this machine, and the kernel uses the first address for ARP
+      # and pod masquerade, so the recorded address must come first.
+      # The second address is K3S_NODE_IP, which k3s and its clients use.
+      addresses:
+        - 192.0.2.10/24
+        - 192.0.2.11/24
+      routes:
+        - to: default
+          via: 192.0.2.1
+          from: 192.0.2.10
+      nameservers:
+        addresses:
+          - 1.1.1.1
+          - 8.8.8.8
+      access-points:
+        "CHANGE-ME-ssid":
+          password: "CHANGE-ME-password"

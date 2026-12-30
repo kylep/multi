@@ -1,0 +1,12 @@
+[Unit]
+Description=Disable WiFi power save on wlp58s0
+After=network.target
+BindsTo=sys-subsystem-net-devices-wlp58s0.device
+After=sys-subsystem-net-devices-wlp58s0.device
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/iw dev wlp58s0 set power_save off
+
+[Install]
+WantedBy=sys-subsystem-net-devices-wlp58s0.device multi-user.target
