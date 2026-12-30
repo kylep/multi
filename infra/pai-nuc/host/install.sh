@@ -23,10 +23,12 @@ key_works() {
     | curl -sS -m 20 -o /dev/null -w '%{http_code}' -H @- -H 'Content-Type: application/json' \
         -d '[{"message":"New Relic key check from host/install.sh","hostname":"pai","logtype":"setup"}]' \
         https://log-api.newrelic.com/log/v1)" || true
-  if [ "$status" != 202 ]; then
-    echo "New Relic answered HTTP ${status:-none} to a test log." >&2
-    return 1
-  fi
+  echo "New Relic answered HTTP ${status:-none} to a test log."
+  case "$status" in
+    202) return 0 ;;
+    401 | 403) return 1 ;;
+    *) return 2 ;; # outage or network problem: says nothing about the key
+  esac
 }
 
 echo "--> WiFi power-save off"
@@ -45,6 +47,10 @@ fi
 echo "--> Fluent Bit $FLUENT_BIT_VERSION"
 installed="$(dpkg-query -W -f='${Version}' fluent-bit 2>/dev/null || true)"
 if [ "$installed" != "$FLUENT_BIT_VERSION" ]; then
+  if ! command -v gpg > /dev/null; then
+    apt_get update -qq
+    apt_get install -y -qq --no-install-recommends gpg gpg-agent
+  fi
   curl -fsS -m 30 -o fluentbit.asc https://packages.fluentbit.io/fluentbit.key
   # Export only the expected key, so nothing else in the download is trusted.
   mkdir -m 700 gnupg
@@ -70,8 +76,6 @@ if [ -e newrelic.env ]; then
     exit 1
   fi
   sudo install -o root -g root -m 600 newrelic.env "$KEY_FILE"
-elif sudo test -s "$KEY_FILE"; then
-  key_works "$KEY_FILE"
 fi
 
 sudo install -m 644 fluent-bit/pai.conf fluent-bit/pai.lua /etc/fluent-bit/
@@ -88,3 +92,12 @@ sudo systemctl enable fluent-bit
 sudo systemctl restart fluent-bit
 sleep 3
 systemctl is-active fluent-bit
+
+result=0
+key_works "$KEY_FILE" || result=$?
+if [ "$result" = 1 ]; then
+  echo "The host services are installed, but New Relic rejects the key on this host." >&2
+  exit 1
+elif [ "$result" = 2 ]; then
+  echo "Could not test the key; Fluent Bit buffers logs and keeps retrying." >&2
+fi

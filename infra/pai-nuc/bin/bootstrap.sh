@@ -9,6 +9,7 @@ set -euo pipefail
 
 K3S_VERSION="v1.36.2+k3s1"
 SSH_HOST="pai"
+INTERFACE="wlp58s0"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INFRA_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 LOCAL_ENV="${PAI_NUC_ENV:-$HOME/.config/pai-nuc/env}"
@@ -25,10 +26,10 @@ if [[ ! "${K3S_NODE_IP:-}" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
   exit 1
 fi
 
-echo "==> Checking that K3S_NODE_IP is a secondary address on $SSH_HOST"
-addresses="$(ssh "$SSH_HOST" 'ip -o -4 addr show scope global')"
+echo "==> Checking that K3S_NODE_IP is a secondary address on $SSH_HOST's $INTERFACE"
+addresses="$(ssh "$SSH_HOST" "ip -o -4 addr show dev $INTERFACE scope global")"
 if ! grep -F " inet $K3S_NODE_IP/" <<< "$addresses" | grep -w secondary > /dev/null; then
-  echo "K3S_NODE_IP in $LOCAL_ENV is not a secondary address on $SSH_HOST. Nothing was changed." >&2
+  echo "K3S_NODE_IP in $LOCAL_ENV is not a secondary address on $SSH_HOST's $INTERFACE. Nothing was changed." >&2
   exit 1
 fi
 

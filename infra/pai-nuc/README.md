@@ -21,7 +21,7 @@ This repo is public, so real addresses and credentials stay out of it:
 | New Relic ingest key | `/etc/fluent-bit/newrelic.env` on pai, set by running `bin/host.sh` with `NEW_RELIC_LICENSE_KEY` |
 
 `bootstrap.sh` stops before changing anything unless `K3S_NODE_IP` is a secondary
-address on pai. Netplan is applied by hand, because a mistake there cuts off SSH.
+address on pai's WiFi interface. Netplan is applied by hand, because a mistake there cuts off SSH.
 On a fresh machine, do that first.
 
 ## OS logs
@@ -31,12 +31,15 @@ New Relic. Query it with `SELECT * FROM Log WHERE hostname = 'pai'`.
 
 - **Masking is best effort.** `host/fluent-bit/pai.lua` masks values given to names
   such as password, token, secret and API key, plus URL and `Authorization`
-  credentials. It can't recognise a bare secret or short flags like `-pVALUE`.
+  credentials. It prefers hiding too much: `token=x&id=1` loses the `id` too. It
+  can't recognise a bare secret or short flags like `-pVALUE`.
 - **Byte budget.** Auth, kernel and other logs have separate budgets, about 72 GB a
   month in total, to stay under the 100 GB free tier. When one runs out, lines are
   dropped and a `log-budget` warning is sent at most once a minute.
+- **Key check.** Each `bin/host.sh` run sends New Relic one test log line.
 - **Outages.** Up to 500 MB is buffered on disk, then the oldest logs are dropped. New
   Relic may also discard logs that arrive more than 48 hours late. A crash can lose
-  the last batch read from the journal.
+  the last batch read from the journal. Catching up after Fluent Bit has been stopped
+  for most of a day can exceed the byte budget.
 
 Full documentation: [pai NUC k3s wiki page](../../apps/blog/blog/markdown/wiki/devops/pai-nuc-k3s.md).
