@@ -155,15 +155,7 @@ local function send(ts, out, source)
   }
 end
 
-function shape(tag, ts, record)
-  local out = { logtype = "journald" }
-  for _, k in ipairs(KEEP) do out[k] = flat(record[k]) end
-  out.level = LEVELS[tostring(flat(record.priority))]
-  if type(out.message) == "string" then out.message = mask(out.message) end
-  return send(ts, out, source_of(record))
-end
-
--- Pods ------------------------------------------------------------------------
+-- Levels -------------------------------------------------------------------------
 
 local LEVEL_WORDS = {
   fatal = "critical", panic = "critical", critical = "critical",
@@ -187,6 +179,78 @@ local function level_of(msg)
   end
 end
 
+-- Noise --------------------------------------------------------------------------
+-- Routine lines that are never sent. Each rule is a Lua pattern for the exact
+-- shape of a line, anchored where it can be, so text that someone else controls
+-- (a user name, a path) can't make a line match. A rule skips warnings and errors
+-- unless it says `any = true`. Prefer to quiet a program at its source.
+
+local JOURNAL_NOISE = {
+  kernel = {
+    { '^audit: type=1400 audit%([%d.:]+%): apparmor="AUDIT" operation="change_onexec" class="file" info="change_profile unprivileged unconfined converted to stacking" ', any = true },
+    -- A side effect of the line above. A count of 100 or more is a real flood.
+    { "^kauditd_printk_skb: %d%d? callbacks suppressed$", any = true },
+    -- Pod interfaces only: the same words about a real one would matter.
+    { "^cni0: port %d+%(veth%x+%) entered %a+ state$", any = true },
+    { "^veth%x+ ?%(?[%w ]-%)?: %a+ allmulticast mode$", any = true },
+    { "^veth%x+ ?%(?[%w ]-%)?: %a+ promiscuous mode$", any = true },
+    { "^eth0: renamed from veth%x+$", any = true }, { "^eth0: renamed from tmp%x+$", any = true },
+  },
+  systemd = {
+    { "^Started cri%-containerd%-%x+%.scope" }, { "^cri%-containerd%-%x+%.scope: Consumed " }, { "^Created slice kubepods" }, { "^Removed slice kubepods" },
+    -- Only scopes and mounts. A service that stops by itself is worth knowing.
+    { "^[%w%-_.:\\]+%.scope: Deactivated successfully%.$" }, { "^[%w%-_.:\\]+%.mount: Deactivated successfully%.$" },
+  },
+  ["systemd-networkd"] = { { "^veth%x+: " } },
+  networkctl = { { '^Interface "veth%x+" not found%.$', any = true } },
+  ["networkd-dispatcher"] = {
+    { "^WARNING:Unknown index %d+ seen, reloading interface list$", any = true },
+    { '^ERROR:Failed to get interface "veth%x+" status: ', any = true },
+  },
+  k3s = {
+    { '%] "RemoveContainer" containerID=' }, { '%] "SyncLoop %(PLEG%)' }, { '%] "SyncLoop %u+"' },
+    { " reconciler_common%.go:%d+%] " }, { ' pod_startup_latency_tracker%.go:%d+%] ' },
+  },
+}
+-- Keyed by namespace as well, so a pod elsewhere can't borrow a container's name.
+local POD_NOISE = {
+  ["spire-system/spiffe-csi-driver"] = { { "\tVolume is healthy\t" }, { "\tVolume published\t" }, { "\tVolume unpublished\t" } },
+  ["spire-system/node-driver-registrar"] = { { '%] "Received GetInfo call" request=' } },
+  ["spire-system/spire-controller-manager"] = { { "\tUpdated status\t" }, { "\tCreated entry\t" }, { "\tDeleted entry\t" } },
+  ["spire-system/spire-agent"] = { { 'level=info msg="Creating X509%-SVID"' }, { 'level=info msg="Renewing X509%-SVID"' } },
+  ["agent-platform/ollama"] = { { '^%[GIN%] .- | 200 | .- | HEAD +"/"$' }, { '^%[GIN%] .- | 200 | .- | GET +"/api/tags"$' } },
+  ["agent-platform/postgresql"] = { { " LOG:  checkpoint %a+: " } },
+  ["parental-controls/postgres"] = { { " LOG:  checkpoint %a+: " } },
+  ["agent-platform/kafka"] = {
+    { "^%[[%d%-:, ]+%] INFO %[GroupCoordinator " }, { "^%[[%d%-:, ]+%] INFO %[LogLoader " },
+    { "^%[[%d%-:, ]+%] INFO %[ProducerStateManager " }, { "^%[[%d%-:, ]+%] INFO Deleted producer state snapshot " },
+  },
+}
+local SERIOUS = { warning = true, error = true, critical = true, alert = true, emergency = true }
+
+local function is_noise(rules, msg, level)
+  for _, rule in ipairs(rules or {}) do
+    if (rule.any or not SERIOUS[level or ""]) and msg:find(rule[1]) then return true end
+  end
+  return false
+end
+
+function shape(tag, ts, record)
+  local out = { logtype = "journald" }
+  for _, k in ipairs(KEEP) do out[k] = flat(record[k]) end
+  out.level = LEVELS[tostring(flat(record.priority))]
+  if type(out.message) == "string" then
+    local source = out.transport == "kernel" and "kernel" or out.syslog_identifier
+    -- k3s writes its own level in the text; the journal calls every line "info".
+    if source == "k3s" then out.level = level_of(out.message) or out.level end
+    if is_noise(JOURNAL_NOISE[source], out.message, out.level) then return -1, ts, record end
+    out.message = mask(out.message)
+  end
+  return send(ts, out, source_of(record))
+end
+
+-- Pods ------------------------------------------------------------------------
+
 -- The controller behind a pod: drops generated suffixes so restarts group together.
 local function workload_of(pod)
   if pod:find("^run%-%x+") then return "run" end
@@ -195,15 +259,22 @@ local function workload_of(pod)
 end
 
 -- Text that is private rather than secret. Containers listed here send only what
--- the function returns.
+-- the function returns, or nothing if it returns nil.
+local function postgres_text(msg)
+  -- A line without a timestamp continues the one before, which may be a row value
+  -- or a query, and here nothing says which. Those are dropped.
+  if not msg:find("^%d%d%d%d%-%d%d%-%d%d ") then return nil end
+  return (msg:gsub("(DETAIL:).*", "%1 <withheld>"))
+end
+
 local PRIVATE = {
   -- Runner output can quote prompts and replies.
   runner = function(msg) return "(runner output withheld, " .. #msg .. " bytes)" end,
   -- A failed tool's output can quote what the agent asked for.
   ["tool-executor"] = function(msg) return (msg:gsub("(tool [%w_-]+ exited [%w-]+):.*", "%1: <withheld>")) end,
   -- Error details quote row values.
-  postgresql = function(msg) return (msg:gsub("(DETAIL:).*", "%1 <withheld>")) end,
-  postgres = function(msg) return (msg:gsub("(DETAIL:).*", "%1 <withheld>")) end,
+  postgresql = postgres_text,
+  postgres = postgres_text,
 }
 
 function shape_pod(tag, ts, record)
@@ -223,14 +294,19 @@ function shape_pod(tag, ts, record)
     return send(ts, out, "pods")
   end
 
+  if is_noise(POD_NOISE[namespace .. "/" .. container], msg, out.level) then return -1, ts, record end
+
   local private = PRIVATE[container]
-  if private then msg = private(msg) end
+  if private then
+    msg = private(msg)
+    if not msg then return -1, ts, record end
+  end
   -- DNS names here would reveal what the family looks up.
   if namespace == "parental-controls" then msg = msg:gsub("[%w_%-]+%.[%w_%.%-]*%a[%w_%.%-]*", "<domain>") end
   -- Query strings carry search text.
   msg = msg:gsub("(/[^%s\"'?]*)%?[^%s\"']+", "%1?<query>")
-  msg = msg:gsub("[%w%.%+_%-]+@[%w%-]+%.[%w%.%-]*%a", "<email>")
-  out.message = mask(msg)
+  -- Credentials first: hiding "pw@host" as an address would leave half a password.
+  out.message = mask(msg):gsub("[%w%.%+_%-]+@[%w%-]+%.[%w%.%-]*%a", "<email>")
 
   local method, path, status = out.message:match("\"(%u+) ([^%s\"]+) HTTP/[%d%.]+\"? \"?(%d%d%d)")
   if not method then
@@ -241,6 +317,8 @@ function shape_pod(tag, ts, record)
   end
   if method then
     out.http_method, out.http_status = method, tonumber(status)
+    -- Successful health checks, from any program.
+    if out.http_status < 400 and path == "/healthz" and not SERIOUS[out.level] then return -1, ts, record end
     out.http_path = path:gsub("%?.*", ""):gsub("/%x%x%x%x%x%x%x%x%x%x%x%x+", "/:id"):gsub("/%d+%f[/%z]", "/:n")
     if out.http_status >= 500 then out.level = "error" else out.level = out.level or "info" end
   end

@@ -44,6 +44,24 @@ if ! /usr/sbin/iw dev "$WIFI_INTERFACE" get power_save | grep 'Power save: off';
   exit 1
 fi
 
+echo "--> Quieter host logs"
+if [ -d /etc/rsyslog.d ]; then # absent on a journal-only install
+  sudo install -m 644 rsyslog-quiet.conf /etc/rsyslog.d/10-pai-quiet.conf
+  if ! problems="$(sudo rsyslogd -N1 2>&1)"; then
+    sudo rm /etc/rsyslog.d/10-pai-quiet.conf
+    echo "rsyslog rejects its configuration; removed ours again." >&2
+    echo "$problems" >&2
+    exit 1
+  fi
+  sudo systemctl restart rsyslog
+fi
+
+echo "--> AppArmor profile for containers"
+# Loaded every time, and before the file is installed: comparing files would miss
+# a run that stopped in between. Running containers switch to it straight away.
+sudo apparmor_parser -r cri-containerd.apparmor.d
+sudo install -m 644 cri-containerd.apparmor.d /etc/apparmor.d/cri-containerd.apparmor.d
+
 echo "--> Fluent Bit $FLUENT_BIT_VERSION"
 installed="$(dpkg-query -W -f='${Version}' fluent-bit 2>/dev/null || true)"
 if [ "$installed" != "$FLUENT_BIT_VERSION" ]; then

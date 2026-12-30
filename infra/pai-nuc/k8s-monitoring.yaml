@@ -11,6 +11,9 @@ global:
 newrelic-infrastructure:
   enabled: true
   privileged: false
+  common:
+    config:
+      interval: 40s # the longest New Relic's UI supports
   # k3s runs the control plane inside one process, so there is nothing to scrape.
   controlPlane:
     enabled: false

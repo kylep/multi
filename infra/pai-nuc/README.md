@@ -9,7 +9,7 @@ reachable as `pai`), including its single-node k3s.
 - `k3s-config.yaml` — the k3s server config; bootstrap adds `node-ip` and syncs it to `/etc/rancher/k3s/config.yaml`
 - `manifests/` — workloads, synced to the k3s auto-deploy dir
 - `bin/k8s-monitoring.sh` — New Relic's Kubernetes integration, configured by `k8s-monitoring.yaml`
-- `host/` — WiFi power-save fix, OS log forwarding to New Relic, netplan template
+- `host/` — WiFi power-save fix, log forwarding to New Relic, quieter rsyslog, the container AppArmor profile, netplan template
 
 ## Local values
 
@@ -48,6 +48,11 @@ Agent runs are sent by agent-platform itself, not from here.
   credentials. It prefers hiding too much: `token=x&id=1` loses the `id` too,
   and a list or object hides the rest of the line. It
   can't recognise a bare secret or short flags like `-pVALUE`.
+- **Routine noise is dropped.** `JOURNAL_NOISE` and `POD_NOISE` in
+  `host/fluent-bit/pai.lua` list it, by exact line shape. Rules skip warnings and
+  errors unless marked `any = true`, which a few kernel and pod-network lines are.
+  The lines are still on pai, in the journal and `kubectl logs`; the two kernel
+  ones are also kept out of `/var/log` by `host/rsyslog-quiet.conf`.
 - **Byte budget.** Auth, kernel, other OS logs and pod logs have separate budgets, about 78 GB a
   month in total, to stay under the 100 GB free tier. When one runs out, lines are
   dropped and a `log-budget` warning is sent at most once a minute.
