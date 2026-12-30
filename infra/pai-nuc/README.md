@@ -3,7 +3,7 @@
 Everything host-level on the pai Intel NUC (Ubuntu Server 26.04, WiFi-attached,
 reachable as `pai`), including its single-node k3s.
 
-- `bin/bootstrap.sh` — installs/updates everything over SSH; idempotent
+- `bin/bootstrap.sh` — installs/updates everything over SSH; restarts k3s only if something about it changed
 - `bin/host.sh` — just the host services in `host/`, without touching k3s
 - `bin/kubeconfig.sh` — pulls a local kubeconfig to `~/.kube/pai-nuc.yaml`
 - `k3s-config.yaml` — the k3s server config; bootstrap adds `node-ip` and syncs it to `/etc/rancher/k3s/config.yaml`
@@ -20,14 +20,23 @@ This repo is public, so real addresses and credentials stay out of it:
 | Real netplan config | `~/.config/pai-nuc/netplan.yaml` on the Mac (template in `host/netplan.example.yaml`) |
 | New Relic ingest key | `/etc/fluent-bit/newrelic.env` on pai, set by running `bin/host.sh` with `NEW_RELIC_LICENSE_KEY` |
 
-`bootstrap.sh` stops if `K3S_NODE_IP` is missing. Netplan is applied by hand,
-because a mistake there cuts off SSH.
+`bootstrap.sh` stops before changing anything unless `K3S_NODE_IP` is a secondary
+address on pai. Netplan is applied by hand, because a mistake there cuts off SSH.
+On a fresh machine, do that first.
 
 ## OS logs
 
 Fluent Bit sends the systemd journal (kernel, auth, services; not pod logs) to
-New Relic. Query it with `SELECT * FROM Log WHERE hostname = 'pai'`. It masks
-common password and token patterns, and drops lines above 40 per second averaged
-over an hour to protect the free tier's monthly quota.
+New Relic. Query it with `SELECT * FROM Log WHERE hostname = 'pai'`.
+
+- **Masking is best effort.** `host/fluent-bit/pai.lua` masks values given to names
+  such as password, token, secret and API key, plus URL and `Authorization`
+  credentials. It can't recognise a bare secret or short flags like `-pVALUE`.
+- **Byte budget.** Auth, kernel and other logs have separate budgets, about 72 GB a
+  month in total, to stay under the 100 GB free tier. When one runs out, lines are
+  dropped and a `log-budget` warning is sent at most once a minute.
+- **Outages.** Up to 500 MB is buffered on disk, then the oldest logs are dropped. New
+  Relic may also discard logs that arrive more than 48 hours late. A crash can lose
+  the last batch read from the journal.
 
 Full documentation: [pai NUC k3s wiki page](../../apps/blog/blog/markdown/wiki/devops/pai-nuc-k3s.md).

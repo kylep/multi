@@ -10,16 +10,19 @@ SSH_HOST="pai"
 HOST_DIR="$(cd "$(dirname "$0")/../host" && pwd)"
 
 if [ -n "${NEW_RELIC_LICENSE_KEY:-}" ]; then
-  if [ "${#NEW_RELIC_LICENSE_KEY}" -ne 40 ]; then
+  if [[ ! "$NEW_RELIC_LICENSE_KEY" =~ ^[A-Za-z0-9]{40}$ ]]; then
     echo "NEW_RELIC_LICENSE_KEY should be a 40-character ingest key." >&2
     exit 1
   fi
-  echo "==> Installing the New Relic ingest key"
-  printf 'NR_LICENSE_KEY=%s\n' "$NEW_RELIC_LICENSE_KEY" \
-    | ssh "$SSH_HOST" 'sudo install -d /etc/fluent-bit && sudo install -m 600 /dev/stdin /etc/fluent-bit/newrelic.env'
 fi
 
 echo "==> Installing host services"
 REMOTE_DIR="$(ssh "$SSH_HOST" 'mktemp -d')"
+trap 'ssh "$SSH_HOST" "rm -rf $REMOTE_DIR"' EXIT
 scp -qr "$HOST_DIR/." "$SSH_HOST:$REMOTE_DIR/"
-ssh "$SSH_HOST" "bash $REMOTE_DIR/install.sh; status=\$?; rm -rf $REMOTE_DIR; exit \$status"
+if [ -n "${NEW_RELIC_LICENSE_KEY:-}" ]; then
+  # mktemp -d is private to the pai user. install.sh tests the key before using it.
+  printf 'NR_LICENSE_KEY=%s\n' "$NEW_RELIC_LICENSE_KEY" \
+    | ssh "$SSH_HOST" "umask 077; cat > $REMOTE_DIR/newrelic.env"
+fi
+ssh "$SSH_HOST" "bash $REMOTE_DIR/install.sh"
