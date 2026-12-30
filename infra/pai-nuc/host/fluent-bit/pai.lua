@@ -245,6 +245,9 @@ function shape(tag, ts, record)
     if source == "k3s" then out.level = level_of(out.message) or out.level end
     if is_noise(JOURNAL_NOISE[source], out.message, out.level) then return -1, ts, record end
     out.message = mask(out.message)
+    if source == "host-health" then
+      for key, value in out.message:gmatch("([%l_]+)=([%w_.%-]+)") do out[key] = tonumber(value) or value end
+    end
   end
   return send(ts, out, source_of(record))
 end

@@ -25,12 +25,19 @@ This repo is public, so real addresses and credentials stay out of it:
 address on pai's WiFi interface. Netplan is applied by hand, because a mistake there cuts off SSH.
 On a fresh machine, do that first.
 
+## Alerts
+
+`bin/alerts.py` creates or updates New Relic's alert policy "pai" from the list at the
+top of the file, and emails the address already set up in the account. Run it after
+changing the list. It needs `NEW_RELIC_API_KEY`, a user key.
+
 ## Telemetry
 
 | Data | Sent by | Query |
 |------|---------|-------|
 | OS journal (kernel, auth, services) | Fluent Bit on the host | `FROM Log WHERE logtype = 'journald'` |
 | Pod logs, every namespace | Fluent Bit on the host | `FROM Log WHERE logtype = 'pod' FACET workload` |
+| Drives, temperature, updates (hourly) | `host/host-health.py` | `FROM Log WHERE syslog_identifier = 'host-health'` |
 | Cluster health and events | `nri-bundle` in the cluster | `FROM K8sContainerSample`, `FROM InfrastructureEvent` |
 
 Agent runs are sent by agent-platform itself, not from here.
