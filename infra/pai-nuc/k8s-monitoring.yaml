@@ -1,0 +1,36 @@
+# Values for New Relic's nri-bundle chart, installed by bin/k8s-monitoring.sh.
+# Pod logs are sent by Fluent Bit on the host (host/fluent-bit), not from here.
+global:
+  cluster: pai
+  customSecretName: newrelic-license
+  customSecretLicenseKey: licenseKey
+  lowDataMode: true
+  # No privileged containers: we give up some host metrics, and keep kubelet's.
+  privileged: false
+
+newrelic-infrastructure:
+  enabled: true
+  privileged: false
+  # k3s runs the control plane inside one process, so there is nothing to scrape.
+  controlPlane:
+    enabled: false
+
+kube-state-metrics:
+  enabled: true
+  # The default list includes secrets and configmaps, which would need permission
+  # to read every one of them.
+  collectors: [cronjobs, daemonsets, deployments, endpoints, ingresses, jobs, namespaces, networkpolicies, nodes, persistentvolumeclaims, persistentvolumes, pods, replicasets, resourcequotas, services, statefulsets]
+  # Annotations can hold arbitrary config, so they are never sent.
+  metricAnnotationsAllowList: []
+  metricLabelsAllowlist:
+    - pods=[app.kubernetes.io/name,app.kubernetes.io/component]
+    - deployments=[app.kubernetes.io/name,app.kubernetes.io/component]
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 160Mi}
+
+nri-kube-events:
+  enabled: true
+
+nri-metadata-injection:
+  enabled: false
