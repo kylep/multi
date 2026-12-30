@@ -1,5 +1,5 @@
 # containerd v2.3.2 default container profile (contrib/apparmor/template.go),
-# rendered for pai, plus one rule. Kernel 7.0.0-43 labels some container
+# rendered for pai, plus two rules (signal and ptrace). Kernel 7.0.0-43 labels some container
 # processes "cri-containerd.apparmor.d//&unconfined", and the stock profile
 # then denies signals between processes of the same container (Postgres
 # crash recovery hung on it, 2026-11-15). Loaded by apparmor.service at boot,
@@ -49,7 +49,8 @@ profile cri-containerd.apparmor.d flags=(attach_disconnected,mediate_deleted) {
   # allow processes within the container to trace each other,
   # provided all other LSM and yama setting allow it.
   ptrace (trace,tracedby,read,readby) peer=cri-containerd.apparmor.d,
-  # Same container, but labelled as in the note at the top. Without this, probes
-  # that use pgrep are denied about 200 times an hour.
+  # The rule above, for the label described at the top. Without it, probes that
+  # use pgrep are denied about 200 times an hour. Every container shares both
+  # labels, so what keeps containers apart is their PID namespaces, not this.
   ptrace (read,readby) peer="cri-containerd.apparmor.d//&unconfined",
 }

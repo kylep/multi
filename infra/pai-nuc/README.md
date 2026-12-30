@@ -49,8 +49,10 @@ Agent runs are sent by agent-platform itself, not from here.
   and a list or object hides the rest of the line. It
   can't recognise a bare secret or short flags like `-pVALUE`.
 - **Routine noise is dropped.** `JOURNAL_NOISE` and `POD_NOISE` in
-  `host/fluent-bit/pai.lua` list it. Warnings and errors are kept unless a rule
-  says otherwise. The lines are still on pai, in the journal and `kubectl logs`.
+  `host/fluent-bit/pai.lua` list it, by exact line shape. Rules skip warnings and
+  errors unless marked `any = true`, which a few kernel and pod-network lines are.
+  The lines are still on pai, in the journal and `kubectl logs`; the two kernel
+  ones are also kept out of `/var/log` by `host/rsyslog-quiet.conf`.
 - **Byte budget.** Auth, kernel, other OS logs and pod logs have separate budgets, about 78 GB a
   month in total, to stay under the 100 GB free tier. When one runs out, lines are
   dropped and a `log-budget` warning is sent at most once a minute.
