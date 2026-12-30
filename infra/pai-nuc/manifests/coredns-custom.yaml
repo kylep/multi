@@ -1,0 +1,10 @@
+# CoreDNS warns every 15 seconds while its custom import globs match no file.
+# These entries only give the globs something to match.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  empty.override: "# intentionally empty"
+  empty.server: "# intentionally empty"

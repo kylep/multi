@@ -44,6 +44,22 @@ if ! /usr/sbin/iw dev "$WIFI_INTERFACE" get power_save | grep 'Power save: off';
   exit 1
 fi
 
+echo "--> Quieter host logs"
+sudo install -m 644 rsyslog-quiet.conf /etc/rsyslog.d/10-pai-quiet.conf
+sudo rsyslogd -N1 2> /dev/null
+sudo systemctl restart rsyslog
+# It has no hooks to run here, and logs an error for every pod that starts.
+if [ -z "$(sudo find /etc/networkd-dispatcher /usr/lib/networkd-dispatcher -type f)" ]; then
+  sudo systemctl disable --now networkd-dispatcher 2> /dev/null || true
+fi
+
+echo "--> AppArmor profile for containers"
+if ! sudo cmp -s cri-containerd.apparmor.d /etc/apparmor.d/cri-containerd.apparmor.d; then
+  apparmor_parser -Q -K cri-containerd.apparmor.d # check it parses before replacing
+  sudo install -m 644 cri-containerd.apparmor.d /etc/apparmor.d/cri-containerd.apparmor.d
+  sudo apparmor_parser -r /etc/apparmor.d/cri-containerd.apparmor.d
+fi
+
 echo "--> Fluent Bit $FLUENT_BIT_VERSION"
 installed="$(dpkg-query -W -f='${Version}' fluent-bit 2>/dev/null || true)"
 if [ "$installed" != "$FLUENT_BIT_VERSION" ]; then

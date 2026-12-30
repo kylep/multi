@@ -155,11 +155,55 @@ local function send(ts, out, source)
   }
 end
 
+-- Noise --------------------------------------------------------------------------
+-- Routine lines that are never sent. A rule matches plain text, and only applies
+-- to lines that aren't warnings or errors unless it says `any = true`. Prefer to
+-- quiet a program at its source; these are for ones we can't configure.
+
+local JOURNAL_NOISE = {
+  kernel = {
+    { "change_profile unprivileged unconfined converted to stacking", any = true },
+    { "kauditd_printk_skb:", any = true },
+    { "entered disabled state", any = true }, { "entered blocking state", any = true },
+    { "entered forwarding state", any = true }, { "entered allmulticast mode", any = true },
+    { "entered promiscuous mode", any = true }, { "left allmulticast mode", any = true },
+    { "left promiscuous mode", any = true }, { "renamed from tmp", any = true },
+  },
+  systemd = {
+    { "cri-containerd-" }, { "containerd.runtime.v2.task" }, { "io.containerd.grpc" },
+    { "Deactivated successfully." }, { "kubepods-" }, { "libcontainer container" },
+  },
+  ["systemd-networkd"] = { { "veth" } },
+  networkctl = { { "veth", any = true } },
+  k3s = { { "\"RemoveContainer\"" }, { "\"SyncLoop" }, { "MountVolume" }, { "UnmountVolume" }, { "reconciler_common" } },
+}
+local POD_NOISE = {
+  ["spiffe-csi-driver"] = { { "Volume is healthy" }, { "Volume published" }, { "Volume unpublished" } },
+  ["node-driver-registrar"] = { { "Received GetInfo call" } },
+  ["spire-controller-manager"] = { { "Updated status" }, { "Created entry" }, { "Deleted entry" } },
+  ["spire-agent"] = { { "X509-SVID" } },
+  ollama = { { "HEAD     \"/\"" }, { "\"/api/tags\"" } },
+  postgres = { { "checkpoint " } }, postgresql = { { "checkpoint " } },
+  kafka = { { "[GroupCoordinator" }, { "[LogLoader" }, { "ProducerStateManager" }, { "SnapshotFile" }, { "LocalLog" } },
+}
+local SERIOUS = { warning = true, error = true, critical = true, alert = true, emergency = true }
+
+local function is_noise(rules, msg, level)
+  for _, rule in ipairs(rules or {}) do
+    if (rule.any or not SERIOUS[level or ""]) and msg:find(rule[1], 1, true) then return true end
+  end
+  return false
+end
+
 function shape(tag, ts, record)
   local out = { logtype = "journald" }
   for _, k in ipairs(KEEP) do out[k] = flat(record[k]) end
   out.level = LEVELS[tostring(flat(record.priority))]
-  if type(out.message) == "string" then out.message = mask(out.message) end
+  if type(out.message) == "string" then
+    local source = out.transport == "kernel" and "kernel" or out.syslog_identifier
+    if is_noise(JOURNAL_NOISE[source], out.message, out.level) then return -1, ts, record end
+    out.message = mask(out.message)
+  end
   return send(ts, out, source_of(record))
 end
 
@@ -223,6 +267,8 @@ function shape_pod(tag, ts, record)
     return send(ts, out, "pods")
   end
 
+  if is_noise(POD_NOISE[container], msg, out.level) then return -1, ts, record end
+
   local private = PRIVATE[container]
   if private then msg = private(msg) end
   -- DNS names here would reveal what the family looks up.
@@ -241,6 +287,8 @@ function shape_pod(tag, ts, record)
   end
   if method then
     out.http_method, out.http_status = method, tonumber(status)
+    -- Successful health checks, from any program.
+    if out.http_status < 400 and path:find("^/healthz") then return -1, ts, record end
     out.http_path = path:gsub("%?.*", ""):gsub("/%x%x%x%x%x%x%x%x%x%x%x%x+", "/:id"):gsub("/%d+%f[/%z]", "/:n")
     if out.http_status >= 500 then out.level = "error" else out.level = out.level or "info" end
   end
