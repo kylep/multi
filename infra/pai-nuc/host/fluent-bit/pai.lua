@@ -1,5 +1,6 @@
--- Shapes journal records for New Relic: keep useful fields, map priority to a
--- level, mask credentials (best effort), and enforce a byte budget.
+-- Shapes journal and pod records for New Relic: keep useful fields, work out a
+-- level, mask credentials (best effort), withhold private text, and enforce a
+-- byte budget. Everything sent is readable by the persona agents.
 local LEVELS = { ["0"]="emergency", ["1"]="alert", ["2"]="critical", ["3"]="error",
                  ["4"]="warning", ["5"]="notice", ["6"]="info", ["7"]="debug" }
 local KEEP = { "message", "hostname", "systemd_unit", "syslog_identifier", "transport", "pid" }
@@ -109,7 +110,7 @@ local function flat(value)
   return table.concat(parts, " ")
 end
 
--- Byte budget. The refill rates add up to about 72 GB per 31 days, under New
+-- Byte budget. The refill rates add up to about 78 GB per 31 days, under New
 -- Relic's 100 GB free tier. A restart refills the bursts. Separate budgets stop one noisy source crowding out
 -- auth or kernel logs. OVERHEAD is the metadata billed per line (~225 measured).
 local OVERHEAD = 300
@@ -117,7 +118,8 @@ local BURST = 50e6
 local BUDGETS = {
   auth   = { rate = 5000 },
   kernel = { rate = 10000 },
-  other  = { rate = 12000 },
+  other  = { rate = 8000 },
+  pods   = { rate = 6000 },
 }
 local NOTICE_INTERVAL = 60
 
@@ -137,23 +139,110 @@ local function admit(budget, bytes, now)
   return true
 end
 
+-- Returns the filter result for a finished record: the record, a notice that
+-- lines are being dropped, or nothing.
+local function send(ts, out, source)
+  local now, budget = os.time(), BUDGETS[source]
+  if admit(budget, #tostring(out.message or "") + OVERHEAD, now) then return 2, ts, out end
+  budget.dropped = (budget.dropped or 0) + 1
+  if now - (budget.noticed or 0) < NOTICE_INTERVAL then return -1, ts, out end
+  budget.noticed = now
+  return 2, ts, {
+    logtype = out.logtype, level = "warning", hostname = out.hostname,
+    syslog_identifier = "log-budget",
+    message = "Log budget reached: " .. budget.dropped .. " " .. source
+      .. " lines dropped since Fluent Bit started",
+  }
+end
+
 function shape(tag, ts, record)
   local out = { logtype = "journald" }
   for _, k in ipairs(KEEP) do out[k] = flat(record[k]) end
   out.level = LEVELS[tostring(flat(record.priority))]
   if type(out.message) == "string" then out.message = mask(out.message) end
+  return send(ts, out, source_of(record))
+end
 
-  local source, now = source_of(record), os.time()
-  local budget = BUDGETS[source]
-  if admit(budget, #tostring(out.message or "") + OVERHEAD, now) then return 2, ts, out end
+-- Pods ------------------------------------------------------------------------
 
-  budget.dropped = (budget.dropped or 0) + 1
-  if now - (budget.noticed or 0) < NOTICE_INTERVAL then return -1, ts, record end
-  budget.noticed = now
-  return 2, ts, {
-    logtype = "journald", level = "warning", hostname = out.hostname,
-    syslog_identifier = "log-budget",
-    message = "Log budget reached: " .. budget.dropped .. " " .. source
-      .. " lines dropped since Fluent Bit started",
+local LEVEL_WORDS = {
+  fatal = "critical", panic = "critical", critical = "critical",
+  error = "error", err = "error", traceback = "error",
+  warning = "warning", warn = "warning", wrn = "warning", notice = "notice",
+  info = "info", inf = "info", log = "info", statement = "info", detail = "info",
+  debug = "debug", dbg = "debug",
+}
+local KLOG = { I = "info", W = "warning", E = "error", F = "critical" }
+
+local function level_of(msg)
+  local klog = msg:match("^([IWEF])%d%d%d%d ")
+  if klog then return KLOG[klog] end
+  -- Only the start of the line, and only words written the way levels are.
+  local head = msg:sub(1, 100)
+  local named = head:match("level=\\?\"?(%a+)") or head:match("\"level\":%s*\"(%a+)")
+    or head:match("%[(%l+)%]") or head:match("^(Traceback)") or head:match("spiffe/(%l+):")
+  if named and LEVEL_WORDS[named:lower()] then return LEVEL_WORDS[named:lower()] end
+  for word in head:gmatch("%f[%w](%u%u%u+)%f[^%w]") do
+    if LEVEL_WORDS[word:lower()] then return LEVEL_WORDS[word:lower()] end
+  end
+end
+
+-- The controller behind a pod: drops generated suffixes so restarts group together.
+local function workload_of(pod)
+  if pod:find("^run%-%x+") then return "run" end
+  return pod:match("^(.+)%-%x+%-%w%w%w%w%w$") or pod:match("^(.+)%-%d%d%d%d%d%d%d%d%-%w%w%w%w%w$")
+    or pod:match("^(.+)%-%w%w%w%w%w$") or pod:match("^(.+)%-%d+$") or pod
+end
+
+-- Text that is private rather than secret. Containers listed here send only what
+-- the function returns.
+local PRIVATE = {
+  -- Runner output can quote prompts and replies.
+  runner = function(msg) return "(runner output withheld, " .. #msg .. " bytes)" end,
+  -- A failed tool's output can quote what the agent asked for.
+  ["tool-executor"] = function(msg) return (msg:gsub("(tool [%w_-]+ exited [%w-]+):.*", "%1: <withheld>")) end,
+  -- Error details quote row values.
+  postgresql = function(msg) return (msg:gsub("(DETAIL:).*", "%1 <withheld>")) end,
+  postgres = function(msg) return (msg:gsub("(DETAIL:).*", "%1 <withheld>")) end,
+}
+
+function shape_pod(tag, ts, record)
+  local pod, namespace, container = tag:match("containers%.([^_]+)_([^_]+)_(.+)%-%x+%.log$")
+  local out = {
+    logtype = "pod", hostname = "pai", cluster_name = "pai",
+    namespace_name = namespace, pod_name = pod, container_name = container,
+    workload = pod and workload_of(pod), stream = record.stream,
   }
+  out.run_id = pod and pod:match("^run%-(%x+)%-")
+  local msg = tostring(flat(record.log) or ""):gsub("\27%[[%d;]*m", ""):gsub("%s+$", "")
+  if msg == "" then return -1, ts, record end
+  out.level = level_of(msg)
+  -- Without a source we can't tell which privacy rules apply, so send none of it.
+  if not namespace then
+    out.message = "(text withheld: could not identify the pod)"
+    return send(ts, out, "pods")
+  end
+
+  local private = PRIVATE[container]
+  if private then msg = private(msg) end
+  -- DNS names here would reveal what the family looks up.
+  if namespace == "parental-controls" then msg = msg:gsub("[%w_%-]+%.[%w_%.%-]*%a[%w_%.%-]*", "<domain>") end
+  -- Query strings carry search text.
+  msg = msg:gsub("(/[^%s\"'?]*)%?[^%s\"']+", "%1?<query>")
+  msg = msg:gsub("[%w%.%+_%-]+@[%w%-]+%.[%w%.%-]*%a", "<email>")
+  out.message = mask(msg)
+
+  local method, path, status = out.message:match("\"(%u+) ([^%s\"]+) HTTP/[%d%.]+\"? \"?(%d%d%d)")
+  if not method then
+    method, path, status = out.message:match("Request: (%u+) ([^%s\"]+) \"HTTP/[%d%.]+ (%d%d%d)")
+  end
+  if not method then -- ollama
+    status, method, path = out.message:match("^%[GIN%].-|%s*(%d%d%d) |.-|.-|%s*(%u+)%s+\"([^\"]+)")
+  end
+  if method then
+    out.http_method, out.http_status = method, tonumber(status)
+    out.http_path = path:gsub("%?.*", ""):gsub("/%x%x%x%x%x%x%x%x%x%x%x%x+", "/:id"):gsub("/%d+%f[/%z]", "/:n")
+    if out.http_status >= 500 then out.level = "error" else out.level = out.level or "info" end
+  end
+  return send(ts, out, "pods")
 end
