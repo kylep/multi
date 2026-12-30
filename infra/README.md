@@ -4,7 +4,8 @@ Everything here runs on or supports the Rancher Desktop cluster on the
 Mac laptop, except pai-nuc which is its own machine.
 
 ## [pai-nuc](pai-nuc/)
-Single-node k3s on the pai Intel NUC (SSH bootstrap, auto-deploy manifests).
+Host-level setup of the pai Intel NUC: single-node k3s (SSH bootstrap,
+auto-deploy manifests), WiFi fix, and OS log forwarding.
 
 ## [local-k8s](local-k8s/)
 Bootstrap for the local cluster (Vault etc.).

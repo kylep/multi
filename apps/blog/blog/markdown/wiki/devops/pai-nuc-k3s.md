@@ -15,13 +15,13 @@ related:
   - wiki/devops/ai-agents-infra
   - wiki/devops/bootstrap
 scope: "Covers the pai NUC server setup, k3s install, networking, storage, and workload deployment. Does not cover the Mac clusters (pai-m1, kyle-m2) or the ai-agents stack."
-last_verified: 2026-07-17
+last_verified: 2026-12-29
 ---
 
-Single-node Kubernetes homelab on an Intel NUC, hostname `pai`, at
-`192.168.2.240` on home WiFi. Everything about the machine is code in
-`infra/pai-nuc/`; the only manual steps were flashing USB sticks and
-pressing the power button.
+Single-node Kubernetes homelab on an Intel NUC, hostname `pai`, on home
+WiFi. The host-level setup is code in `infra/pai-nuc/`, except for real
+addresses and credentials, which stay out of the public repo. Network
+config is applied by hand from a template.
 
 ## The server
 
@@ -40,8 +40,10 @@ pressing the power button.
 k3s `v1.36.2+k3s1` (Kubernetes v1.36.2), installed by
 `infra/pai-nuc/bin/bootstrap.sh` over SSH with the version pinned. The
 server config is `infra/pai-nuc/k3s-config.yaml`, synced to
-`/etc/rancher/k3s/config.yaml` before install so no flags ride the
-curl-pipe.
+`/etc/rancher/k3s/config.yaml` before k3s starts, so it needs no install flags.
+The bootstrap script adds `node-ip` from `~/.config/pai-nuc/env` on the Mac,
+stops if that isn't a secondary address on pai, and restarts k3s only if it
+changed or isn't running.
 
 k3s defaults do the heavy lifting on a single node:
 
@@ -71,7 +73,8 @@ Current workloads:
 
 ```bash
 # from the Mac, in multi/
-infra/pai-nuc/bin/bootstrap.sh        # install/update k3s + sync manifests; idempotent
+infra/pai-nuc/bin/bootstrap.sh        # install/update k3s, manifests and host services
+infra/pai-nuc/bin/host.sh             # host services only (WiFi fix, log forwarding)
 infra/pai-nuc/bin/kubeconfig.sh       # write ~/.kube/pai-nuc.yaml
 export KUBECONFIG=~/.kube/pai-nuc.yaml
 kubectl get pods -A
