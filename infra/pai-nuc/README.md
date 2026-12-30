@@ -31,12 +31,14 @@ New Relic. Query it with `SELECT * FROM Log WHERE hostname = 'pai'`.
 
 - **Masking is best effort.** `host/fluent-bit/pai.lua` masks values given to names
   such as password, token, secret and API key, plus URL and `Authorization`
-  credentials. It prefers hiding too much: `token=x&id=1` loses the `id` too. It
+  credentials. It prefers hiding too much: `token=x&id=1` loses the `id` too,
+  and a list or object hides the rest of the line. It
   can't recognise a bare secret or short flags like `-pVALUE`.
 - **Byte budget.** Auth, kernel and other logs have separate budgets, about 72 GB a
   month in total, to stay under the 100 GB free tier. When one runs out, lines are
   dropped and a `log-budget` warning is sent at most once a minute.
-- **Key check.** Each `bin/host.sh` run sends New Relic one test log line.
+- **Key check.** `bin/host.sh` sends New Relic a test log line, and one more when
+  installing a new key.
 - **Outages.** Up to 500 MB is buffered on disk, then the oldest logs are dropped. New
   Relic may also discard logs that arrive more than 48 hours late. A crash can lose
   the last batch read from the journal. Catching up after Fluent Bit has been stopped

@@ -6,6 +6,7 @@ set -euo pipefail
 VERSION="$1"
 NODE_IP="$2"
 CONFIG=/etc/rancher/k3s/config.yaml
+PENDING=/etc/rancher/k3s/.restart-pending
 MANIFESTS=/var/lib/rancher/k3s/server/manifests
 cd "$(dirname "$0")"
 
@@ -18,35 +19,27 @@ running_ip() { node '{.status.addresses[?(@.type=="InternalIP")].address}'; }
 running_version() { node '{.status.nodeInfo.kubeletVersion}'; }
 
 # Do every download before touching the config, so a failed one changes nothing
-# that a later reboot would pick up. We restart k3s ourselves: the installer
-# does not notice config changes or an earlier run that stopped halfway.
+# that a later reboot would pick up. We restart k3s ourselves, because the
+# installer does not notice config changes. The marker outlives an interrupted
+# run, so the next run finishes the job.
 curl -fsSL -m 60 -o get-k3s.sh https://get.k3s.io
+restart=""
+if sudo test -e "$PENDING"; then restart="an earlier run did not finish"; fi
+sudo mkdir -p "$(dirname "$CONFIG")"
+sudo touch "$PENDING"
 before="$(service_hash)"
 INSTALL_K3S_VERSION="$VERSION" INSTALL_K3S_SKIP_START=true sh get-k3s.sh
-
-restart=""
-[ "$before" = "$(service_hash)" ] || restart="k3s was installed or updated"
+if [ "$before" != "$(service_hash)" ]; then restart="k3s was installed or updated"; fi
 if ! sudo cmp -s config.yaml "$CONFIG"; then
-  sudo mkdir -p "$(dirname "$CONFIG")"
   sudo install -m 644 config.yaml "$CONFIG"
   restart="its config changed"
 fi
-if ! systemctl is-active --quiet k3s; then
-  restart="it is not running"
-elif [ -z "$restart" ]; then
-  # Leftovers from an interrupted run.
-  started="$(date -d "$(systemctl show k3s -p ActiveEnterTimestamp --value)" +%s)"
-  if [ "$(sudo stat -c %Y "$CONFIG")" -ge "$started" ]; then
-    restart="its config is newer than the running service"
-  elif [ "$(running_version)" != "$VERSION" ]; then
-    restart="it is running a different version"
-  fi
-fi
+if ! systemctl is-active --quiet k3s; then restart="it is not running"; fi
 if [ -n "$restart" ]; then
   echo "--> Restarting k3s: $restart"
-  sleep 1 # timestamps are whole seconds; keep the restart later than the write
   sudo systemctl restart k3s
 fi
+sudo rm -f "$PENDING"
 
 sudo mkdir -p "$MANIFESTS"
 for f in manifests/*.yaml; do

@@ -17,6 +17,8 @@ local SCHEMES = { bearer = true, basic = true, digest = true, token = true }
 local function quoted_range(msg, from)
   local _, open_end = msg:find("^\\*[\"']", from)
   if not open_end then return nil end
+  -- Absurdly deep escaping: hide the rest instead of searching for its match.
+  if open_end - from > 8 then return open_end + 1, #msg end
   local quote, search = msg:sub(from, open_end), open_end + 1
   while true do
     local close = msg:find(quote, search, true)
@@ -32,6 +34,7 @@ end
 local function value_range(msg, from, json)
   local first, last = quoted_range(msg, from)
   if first then return first, last end
+  if msg:find("^[%[{]", from) then return from, #msg end -- a list or object: hide it all
   local i = from
   local scheme, rest = msg:match("^(%a+)%s+()", from)
   if scheme and SCHEMES[scheme:lower()] then i = rest end
@@ -63,8 +66,8 @@ local function mask_word(msg, word)
     while name_start > pos and lower:find("^[%w_%-]", name_start - 1) do name_start = name_start - 1 end
     local _, name_end = lower:find("^[%w_%-]*", e + 1)
     local _, sep = lower:find("^\\*[\"']?%s*[=:]+>?%s*", name_end + 1)
-    if sep and lower:find("^%(passwd:%a", name_start - 1) then
-      sep = nil -- PAM's "pam_unix(passwd:chauthtok)" names a service, not a password
+    if sep and word == "passwd" and lower:sub(math.max(1, name_start - 20), name_start - 1):find("pam_%w+%($") then
+      sep = nil -- "pam_unix(passwd:chauthtok)" names a service, not a password
     elseif not sep and lower:sub(name_start, name_start) == "-" then
       _, sep = lower:find("^%s+", name_end + 1)
     end
@@ -87,12 +90,14 @@ end
 local function mask(msg)
   -- The rest of the line goes too: credential schemes vary too much to parse.
   msg = msg:gsub("([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]\\*[\"']?%s*[=:]%s*)[^\r\n]+", "%1" .. MASK)
+  msg = msg:gsub("([Bb][Ee][Aa][Rr][Ee][Rr]%s+\\*[\"'])[^\"'\\]+", "%1" .. MASK)
   msg = msg:gsub("([Bb][Ee][Aa][Rr][Ee][Rr]%s+)[^%s\"'\\]+", "%1" .. MASK)
-  msg = msg:gsub("://[^%s/@]+@", "://" .. MASK .. "@")
   local lower = msg:lower()
   for _, word in ipairs(SECRET_WORDS) do
     if lower:find(word, 1, true) then msg = mask_word(msg, word) end
   end
+  -- Last, so that it can't swallow a name the loop above needs to see.
+  msg = msg:gsub("://[^%s/\"]+@", "://" .. MASK .. "@")
   return msg
 end
 

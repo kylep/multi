@@ -40,10 +40,10 @@ config is applied by hand from a template.
 k3s `v1.36.2+k3s1` (Kubernetes v1.36.2), installed by
 `infra/pai-nuc/bin/bootstrap.sh` over SSH with the version pinned. The
 server config is `infra/pai-nuc/k3s-config.yaml`, synced to
-`/etc/rancher/k3s/config.yaml` before install, so it needs no install flags.
+`/etc/rancher/k3s/config.yaml` before k3s starts, so it needs no install flags.
 The bootstrap script adds `node-ip` from `~/.config/pai-nuc/env` on the Mac,
-stops if that isn't a secondary address on pai, and restarts k3s if its
-config changed.
+stops if that isn't a secondary address on pai, and restarts k3s only if it
+changed or isn't running.
 
 k3s defaults do the heavy lifting on a single node:
 
