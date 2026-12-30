@@ -183,7 +183,8 @@ end
 -- Routine lines that are never sent. Each rule is a Lua pattern for the exact
 -- shape of a line, anchored where it can be, so text that someone else controls
 -- (a user name, a path) can't make a line match. A rule skips warnings and errors
--- unless it says `any = true`. Prefer to quiet a program at its source.
+-- unless it says `any = true`. `level` sends the line, but at that level.
+-- Prefer to quiet a program at its source.
 
 local JOURNAL_NOISE = {
   kernel = {
@@ -200,6 +201,10 @@ local JOURNAL_NOISE = {
     { "^Started cri%-containerd%-%x+%.scope" }, { "^cri%-containerd%-%x+%.scope: Consumed " }, { "^Created slice kubepods" }, { "^Removed slice kubepods" },
     -- Only scopes and mounts. A service that stops by itself is worth knowing.
     { "^[%w%-_.:\\]+%.scope: Deactivated successfully%.$" }, { "^[%w%-_.:\\]+%.mount: Deactivated successfully%.$" },
+    -- Timers that run every few minutes. A failure is logged in other words.
+    { "^Starting sysstat%-collect%.service " }, { "^Finished sysstat%-collect%.service " }, { "^sysstat%-collect%.service: Deactivated successfully%.$" },
+    { "^Starting fwupd%-refresh%.service " }, { "^Finished fwupd%-refresh%.service " }, { "^fwupd%-refresh%.service: Deactivated successfully%.$" },
+    { "^Starting host%-health%.service " }, { "^Finished host%-health%.service " }, { "^host%-health%.service: Deactivated successfully%.$" },
   },
   ["systemd-networkd"] = { { "^veth%x+: " } },
   networkctl = { { '^Interface "veth%x+" not found%.$', any = true } },
@@ -210,29 +215,54 @@ local JOURNAL_NOISE = {
   k3s = {
     { '%] "RemoveContainer" containerID=' }, { '%] "SyncLoop %(PLEG%)' }, { '%] "SyncLoop %u+"' },
     { " reconciler_common%.go:%d+%] " }, { ' pod_startup_latency_tracker%.go:%d+%] ' },
+    { ' level=info msg="COMPACT ' }, { " operation_generator%.go:%d+%] UnmountVolume%.TearDown succeeded " },
+    { " cidrallocator%.go:%d+%] updated ClusterIP allocator " },
   },
+}
+-- Tool calls are recorded one by one as AgentToolCall events. Failures still arrive.
+local MCP_NOISE = {
+  { '^INFO:httpx:HTTP Request: %u+ %S+ "HTTP/[%d.]+ 2%d%d ' },
+  { "^INFO:mcp%.server%.lowlevel%.server:Processing request of type %a+$" },
+  { '^INFO: +[%d.:]+ %- "%u+ /mcp HTTP/[%d.]+" 2%d%d' },
+}
+local TUNNEL_NOISE = {
+  { "^%[%d+%] [%d/]+ [%d:.]+ spiffe/debug: " }, { "^%[%d+%] [%d/]+ [%d:.]+ opening pipe: " }, { "^%[%d+%] [%d/]+ [%d:.]+ closed pipe: " },
+  { "^%[%d+%] [%d/]+ [%d:.]+ setting up landlock rules " }, { "^%[%d+%] [%d/]+ [%d:.]+ using SPIFFE Workload API as certificate source$" },
+  { "^%[%d+%] [%d/]+ [%d:.]+ spiffe/error: Failed to watch the Workload API: .* no identity issued$", level = "info" },
 }
 -- Keyed by namespace as well, so a pod elsewhere can't borrow a container's name.
 local POD_NOISE = {
   ["spire-system/spiffe-csi-driver"] = { { "\tVolume is healthy\t" }, { "\tVolume published\t" }, { "\tVolume unpublished\t" } },
   ["spire-system/node-driver-registrar"] = { { '%] "Received GetInfo call" request=' } },
   ["spire-system/spire-controller-manager"] = { { "\tUpdated status\t" }, { "\tCreated entry\t" }, { "\tDeleted entry\t" } },
-  ["spire-system/spire-agent"] = { { 'level=info msg="Creating X509%-SVID"' }, { 'level=info msg="Renewing X509%-SVID"' } },
+  ["spire-system/spire-agent"] = { { 'level=info msg="Creating X509%-SVID"' }, { 'level=info msg="Renewing X509%-SVID"' },
+    -- Every new pod asks before its identity is registered, then asks again.
+    { 'level=error msg="No identity issued" ', level = "info" } },
   ["agent-platform/ollama"] = { { '^%[GIN%] .- | 200 | .- | HEAD +"/"$' }, { '^%[GIN%] .- | 200 | .- | GET +"/api/tags"$' } },
   ["agent-platform/postgresql"] = { { " LOG:  checkpoint %a+: " } },
   ["parental-controls/postgres"] = { { " LOG:  checkpoint %a+: " } },
   ["agent-platform/kafka"] = {
     { "^%[[%d%-:, ]+%] INFO %[GroupCoordinator " }, { "^%[[%d%-:, ]+%] INFO %[LogLoader " },
     { "^%[[%d%-:, ]+%] INFO %[ProducerStateManager " }, { "^%[[%d%-:, ]+%] INFO Deleted producer state snapshot " },
+    { "^%[[%d%-:, ]+%] INFO %[UnifiedLog " }, { "^%[[%d%-:, ]+%] INFO %[LocalLog " }, { "^%[[%d%-:, ]+%] INFO %[Snapshot%u%l+ " },
+    { "^%[[%d%-:, ]+%] INFO Deleted %l[%l ]+ /bitnami/kafka/data/" },
   },
+  ["agent-platform/mcp-broker"] = MCP_NOISE,
+  ["agent-platform/mcp-facade"] = MCP_NOISE,
+  ["agent-platform/tool-executor"] = { { '^INFO:httpx:HTTP Request: %u+ %S+ "HTTP/[%d.]+ 2%d%d ' } },
+  ["agent-platform/mcp-tunnel"] = TUNNEL_NOISE,
+  ["agent-platform/executor-tunnel"] = TUNNEL_NOISE,
 }
 local SERIOUS = { warning = true, error = true, critical = true, alert = true, emergency = true }
 
+-- Whether to drop the line, and the level to send it at if not.
 local function is_noise(rules, msg, level)
   for _, rule in ipairs(rules or {}) do
-    if (rule.any or not SERIOUS[level or ""]) and msg:find(rule[1]) then return true end
+    if (rule.any or rule.level or not SERIOUS[level or ""]) and msg:find(rule[1]) then
+      return not rule.level, rule.level or level
+    end
   end
-  return false
+  return false, level
 end
 
 function shape(tag, ts, record)
@@ -243,7 +273,9 @@ function shape(tag, ts, record)
     local source = out.transport == "kernel" and "kernel" or out.syslog_identifier
     -- k3s writes its own level in the text; the journal calls every line "info".
     if source == "k3s" then out.level = level_of(out.message) or out.level end
-    if is_noise(JOURNAL_NOISE[source], out.message, out.level) then return -1, ts, record end
+    local noise
+    noise, out.level = is_noise(JOURNAL_NOISE[source], out.message, out.level)
+    if noise then return -1, ts, record end
     out.message = mask(out.message)
     if source == "host-health" then
       for key, value in out.message:gmatch("([%l_]+)=([%w_.%-]+)") do out[key] = tonumber(value) or value end
@@ -297,7 +329,9 @@ function shape_pod(tag, ts, record)
     return send(ts, out, "pods")
   end
 
-  if is_noise(POD_NOISE[namespace .. "/" .. container], msg, out.level) then return -1, ts, record end
+  local noise
+  noise, out.level = is_noise(POD_NOISE[namespace .. "/" .. container], msg, out.level)
+  if noise then return -1, ts, record end
 
   local private = PRIVATE[container]
   if private then

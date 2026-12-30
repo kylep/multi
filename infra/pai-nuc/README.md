@@ -58,6 +58,7 @@ Agent runs are sent by agent-platform itself, not from here.
 - **Routine noise is dropped.** `JOURNAL_NOISE` and `POD_NOISE` in
   `host/fluent-bit/pai.lua` list it, by exact line shape. Rules skip warnings and
   errors unless marked `any = true`, which a few kernel and pod-network lines are.
+  A rule with `level` sends the line at that level instead of dropping it.
   The lines are still on pai, in the journal and `kubectl logs`; the two kernel
   ones are also kept out of `/var/log` by `host/rsyslog-quiet.conf`.
 - **Byte budget.** Auth, kernel, other OS logs and pod logs have separate budgets, about 78 GB a

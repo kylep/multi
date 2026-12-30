@@ -46,6 +46,9 @@ CONDITIONS = [
           "SELECT count(*) FROM AgentRun WHERE state IN ('failed', 'timed_out', 'dlq') FACET agent", 2,
           "Three or more of this agent's runs failed within an hour. Query `FROM AgentRun SELECT failure_kind, model, run_id`.",
           window=HOUR, missing_is_zero=True),
+    silent("No scheduled agent run for 3 hours", "SELECT count(*) FROM AgentRun WHERE trigger = 'schedule'", 3 * HOUR,
+           "run-summarizer runs hourly, so the scheduler, the dispatcher or Kafka has stopped. It went unnoticed for 12 days "
+           "in December 2026. Check `kubectl -n agent-platform logs deploy/ap-dispatcher`."),
     above("A platform credential stopped working",
           "SELECT latest(if(status = 'invalid', 1, 0)) FROM AgentCredential FACET name", 0,
           "It has failed its check for 30 minutes. If several fail at once, suspect pai's internet connection. "
