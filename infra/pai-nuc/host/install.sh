@@ -44,6 +44,23 @@ if ! /usr/sbin/iw dev "$WIFI_INTERFACE" get power_save | grep 'Power save: off';
   exit 1
 fi
 
+echo "--> SSH with keys only"
+if ! ssh-keygen -lf ~/.ssh/authorized_keys > /dev/null; then
+  echo "No usable key in ~/.ssh/authorized_keys; leaving SSH passwords on." >&2
+  exit 1
+fi
+sudo install -m 644 sshd-keys-only.conf /etc/ssh/sshd_config.d/10-pai.conf
+if ! sudo sshd -t; then
+  sudo rm /etc/ssh/sshd_config.d/10-pai.conf
+  echo "sshd rejects its configuration; removed ours again." >&2
+  exit 1
+fi
+sudo systemctl reload ssh # open sessions stay up
+if ! sudo sshd -T | grep -x 'passwordauthentication no'; then
+  echo "SSH still accepts passwords: another file overrides ours." >&2
+  exit 1
+fi
+
 echo "--> Host health report"
 if ! command -v smartctl > /dev/null; then
   apt_get update -qq

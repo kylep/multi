@@ -44,6 +44,20 @@ CONDITIONS = [
           "OR message LIKE '%authenticating user%' OR message LIKE '%maximum authentication attempts%')", 0,
           "Someone failed to log in over SSH. Find the source IP with `sudo journalctl -t sshd-session --since '-1 hour'`.",
           window=60, missing_is_zero=True),
+    above("Unexpected SSH login to pai",
+          "SELECT count(*) FROM Log WHERE hostname = 'pai' AND syslog_identifier LIKE 'sshd%' "
+          "AND message LIKE 'Accepted %' AND message NOT LIKE 'Accepted publickey for % from 192.168.%'", 0,
+          "Someone logged in with a password, or from outside the LAN. If it wasn't you, take pai off the network, "
+          "then check `last` and `sudo journalctl -t sshd-session`.",
+          window=60, missing_is_zero=True),
+    above("An account changed on pai",
+          "SELECT count(*) FROM Log WHERE hostname = 'pai' "
+          "AND syslog_identifier IN ('useradd', 'usermod', 'userdel', 'gpasswd', 'passwd', 'chpasswd')", 0,
+          "A user, password or group membership changed. Installing a package can do this. Check "
+          "`sudo journalctl -t useradd -t usermod -t userdel -t gpasswd -t passwd -t chpasswd`.",
+          window=60, missing_is_zero=True),
+    above("Security updates are stuck", "SELECT latest(security_updates_days) FROM Log WHERE syslog_identifier = 'host-health' AND check = 'host'", 3,
+          "Waiting for over 3 days, though they should install daily. Check `/var/log/unattended-upgrades/`."),
     above("A pod keeps crashing",
           "SELECT count(*) FROM InfrastructureEvent WHERE category = 'kubernetes' AND `event.reason` = 'BackOff' FACET `event.involvedObject.namespace`, `event.involvedObject.name`", 5,
           "Kubernetes keeps restarting it. Check `kubectl describe pod` for the reason; OOMKilled means it needs more memory.",

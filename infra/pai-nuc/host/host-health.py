@@ -9,6 +9,10 @@ import glob
 import json
 import os
 import subprocess
+import time
+
+# systemd sets STATE_DIRECTORY from the unit's StateDirectory.
+PENDING_SINCE = os.path.join(os.environ.get("STATE_DIRECTORY", "/var/lib/host-health"), "security-updates-pending-since")
 
 
 def line(**fields):
@@ -39,6 +43,17 @@ def drive_fields(report):
     return fields
 
 
+def pending_days(count):
+    """Days since security updates were last at zero. The file's age is the clock."""
+    if count == 0:
+        if os.path.exists(PENDING_SINCE):
+            os.remove(PENDING_SINCE)
+        return 0
+    if not os.path.exists(PENDING_SINCE):
+        open(PENDING_SINCE, "w").close()
+    return round((time.time() - os.path.getmtime(PENDING_SINCE)) / 86400, 1)
+
+
 def main():
     for path in sorted(glob.glob("/sys/block/sd*") + glob.glob("/sys/block/nvme*n*")):
         name = os.path.basename(path)
@@ -56,9 +71,11 @@ def main():
             temperature = int(open(zone + "/temp").read()) // 1000
     fs = os.statvfs("/")
     updates = subprocess.run(["/usr/lib/update-notifier/apt-check"], capture_output=True, text=True).stderr
+    security = int(updates.split(";")[1]) if ";" in updates else None
     line(check="host", cpu_temperature_c=temperature,
          disk_used_percent=round(100 - 100 * fs.f_bavail / fs.f_blocks, 1),
-         security_updates=updates.split(";")[1] if ";" in updates else None,
+         security_updates=security,
+         security_updates_days=None if security is None else pending_days(security),
          reboot_required=int(os.path.exists("/var/run/reboot-required")))
 
 
