@@ -38,6 +38,12 @@ CONDITIONS = [
     above("A drive reports a problem",
           "SELECT latest(if(healthy = 0 OR wear_percent > 90 OR spare_percent < 20, 1, 0)) FROM Log WHERE syslog_identifier = 'host-health' AND check = 'drive' FACET drive", 0,
           "Failed its self-check, over 90% worn, or low on spare blocks. Check backups first, then `sudo smartctl -a /dev/DRIVE`."),
+    above("Failed SSH login on pai",
+          "SELECT count(*) FROM Log WHERE hostname = 'pai' AND syslog_identifier LIKE 'sshd%' "
+          "AND (message LIKE 'Failed %' OR message LIKE 'Invalid user %' "
+          "OR message LIKE '%authenticating user%' OR message LIKE '%maximum authentication attempts%')", 0,
+          "Someone failed to log in over SSH. Find the source IP with `sudo journalctl -t sshd-session --since '-1 hour'`.",
+          window=60, missing_is_zero=True),
     above("A pod keeps crashing",
           "SELECT count(*) FROM InfrastructureEvent WHERE category = 'kubernetes' AND `event.reason` = 'BackOff' FACET `event.involvedObject.namespace`, `event.involvedObject.name`", 5,
           "Kubernetes keeps restarting it. Check `kubectl describe pod` for the reason; OOMKilled means it needs more memory.",
