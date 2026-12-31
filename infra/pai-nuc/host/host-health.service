@@ -5,6 +5,7 @@ Description=Report drive, temperature and update health
 Type=oneshot
 ExecStart=/usr/local/lib/pai/host-health.py
 SyslogIdentifier=host-health
+StateDirectory=host-health
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
