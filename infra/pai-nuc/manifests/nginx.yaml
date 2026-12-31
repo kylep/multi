@@ -49,6 +49,8 @@ metadata:
   namespace: web
 spec:
   type: LoadBalancer
+  # Logs show the visitor's address rather than the cluster's.
+  externalTrafficPolicy: Local
   selector:
     app: nginx
   ports:

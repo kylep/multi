@@ -1,0 +1,16 @@
+# Changes to the Traefik that k3s installs. Requests are logged with the
+# visitor's address, but only when they arrive on K3S_NODE_IP: servicelb
+# hides it on pai's other addresses.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    logs:
+      access:
+        enabled: true
+    service:
+      spec:
+        externalTrafficPolicy: Local
