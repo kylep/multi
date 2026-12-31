@@ -46,7 +46,7 @@ CONDITIONS = [
           window=60, missing_is_zero=True),
     above("Unexpected SSH login to pai",
           "SELECT count(*) FROM Log WHERE hostname = 'pai' AND syslog_identifier LIKE 'sshd%' "
-          "AND message LIKE 'Accepted %' AND message NOT LIKE 'Accepted publickey for % from 192.168.2.%'", 0,
+          "AND message LIKE 'Accepted %' AND message NOT LIKE 'Accepted publickey for % from 192.168.%'", 0,
           "Someone logged in with a password, or from outside the LAN. If it wasn't you, take pai off the network, "
           "then check `last` and `sudo journalctl -t sshd-session`.",
           window=60, missing_is_zero=True),

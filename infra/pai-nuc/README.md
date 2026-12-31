@@ -10,7 +10,7 @@ reachable as `pai`), including its single-node k3s.
 - `k3s-config.yaml` — the k3s server config; bootstrap adds `node-ip` and syncs it to `/etc/rancher/k3s/config.yaml`
 - `manifests/` — workloads, synced to the k3s auto-deploy dir
 - `bin/k8s-monitoring.sh` — New Relic's Kubernetes integration, configured by `k8s-monitoring.yaml`
-- `host/` — WiFi power-save fix, log forwarding to New Relic, quieter rsyslog, the container AppArmor profile, netplan template
+- `host/` — WiFi power-save fix, key-only SSH, log forwarding to New Relic, quieter rsyslog, the container AppArmor profile, netplan template
 
 ## Local values
 
