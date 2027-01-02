@@ -45,8 +45,8 @@ Agent runs are sent by agent-platform itself, not from here.
 
 - **Private text is withheld.** Agent runner output, failed-tool output, Postgres
   error details, URL query strings, email addresses and domain names in
-  `parental-controls` never leave pai. A line whose pod can't be identified is
-  sent without its text. Add new rules to `PRIVATE` in `host/fluent-bit/pai.lua`.
+  `agent-controls` (formerly `parental-controls`) never leave pai. A line whose
+  pod can't be identified is sent without its text. Add new rules to `PRIVATE` in `host/fluent-bit/pai.lua`.
 - **No privileged pods.** The Kubernetes integration can't read Secrets or
   ConfigMaps, which costs some host metrics. Its `descriptions` scraper must stay
   off: it sends every workload's environment values.
