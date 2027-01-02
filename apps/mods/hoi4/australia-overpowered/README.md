@@ -23,14 +23,14 @@ Deliberately **not** cored: the Philippines, the Dutch East Indies (other than N
 
 ## Building the mod
 
-The build script copies vanilla state and country files from your Steam install and applies the modifications:
+The build script copies vanilla state, country and building files from your Steam install and applies the modifications. Re-run it after every HOI4 patch, because stale copies of renamed or changed vanilla files cause load errors:
 
 ```bash
 python3 scripts/build.py
 ```
 
 Vanilla files are read from:
-`~/Library/Application Support/Steam/steamapps/common/Hearts of Iron IV/history/`
+`~/Library/Application Support/Steam/steamapps/common/Hearts of Iron IV/` (`history/` and `common/buildings/`)
 
 ## Validating
 
@@ -38,7 +38,7 @@ Vanilla files are read from:
 python3 scripts/validate.py
 ```
 
-Checks every generated state file (braces, ids, provinces unchanged from vanilla, AST core present, boost values, building caps) and the Australia country file.
+Checks every generated state file (braces, ids, provinces unchanged from vanilla, AST core present, boost values, building caps), the buildings file and the Australia country file. Fails if a vanilla state file was renamed or the buildings file is out of date.
 
 ## Deploying to HOI4
 

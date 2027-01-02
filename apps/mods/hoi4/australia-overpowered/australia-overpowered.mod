@@ -6,5 +6,5 @@ tags={
 	"Gameplay"
 }
 picture="thumbnail.png"
-supported_version="1.19.*"
-version="1.0.0"
+supported_version="1.20.*"
+version="1.0.1"

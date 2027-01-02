@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the Australia Overpowered mod by copying and modifying vanilla HOI4 files.
 
-Reads vanilla state and country files from the Steam install, applies the OP
-modifications, and writes the results into mod/history/. Re-run after a game
+Reads vanilla state, country and building files from the Steam install, applies the OP
+modifications, and writes the results into mod/. Re-run after a game
 patch to re-absorb vanilla changes.
 """
 
@@ -15,11 +15,13 @@ SCRIPT_DIR = Path(__file__).parent
 MOD_DIR = SCRIPT_DIR.parent / "mod"
 OUTPUT_STATES = MOD_DIR / "history" / "states"
 OUTPUT_COUNTRIES = MOD_DIR / "history" / "countries"
+OUTPUT_BUILDINGS = MOD_DIR / "common" / "buildings" / "00_buildings.txt"
 
 # macOS Steam path
 VANILLA_ROOT = Path.home() / "Library" / "Application Support" / "Steam" / "steamapps" / "common" / "Hearts of Iron IV"
 VANILLA_STATES = VANILLA_ROOT / "history" / "states"
 VANILLA_COUNTRIES = VANILLA_ROOT / "history" / "countries"
+VANILLA_BUILDINGS = VANILLA_ROOT / "common" / "buildings" / "00_buildings.txt"
 
 TAG = "AST"
 COUNTRY_FILE = "AST - Australia.txt"
@@ -59,6 +61,9 @@ OP_RESOURCES = {
 }
 
 OP_MANPOWER = 10000000
+
+CAPPED_BUILDINGS = {"arms_factory", "industrial_complex", "dockyard"}
+BUILDING_CAP = 50
 
 # Vanilla state filenames come in two shapes: "285-Austraila.txt" and
 # "1070 - Bougainville.txt" (newer DLC states have spaces around the dash).
@@ -177,6 +182,26 @@ def boost_state(content: str) -> str:
     return content
 
 
+def boost_building_caps(content: str) -> str:
+    """Raise state_max to BUILDING_CAP for each of CAPPED_BUILDINGS."""
+    for name in sorted(CAPPED_BUILDINGS):
+        # A building's block closes at the first single-tab brace.
+        pattern = rf"(^\t{name}\s*=\s*\{{(?:(?!^\t\}}).)*?\bstate_max\s*=\s*)\d+"
+        content, count = re.subn(pattern, rf"\g<1>{BUILDING_CAP}", content, flags=re.MULTILINE | re.DOTALL)
+        if count != 1:
+            print(f"ERROR: expected one state_max for {name} in 00_buildings.txt, found {count}")
+            sys.exit(1)
+    return content
+
+
+def build_buildings_file() -> None:
+    """Copy the vanilla buildings file with the factory and dockyard caps raised."""
+    content = boost_building_caps(VANILLA_BUILDINGS.read_text(encoding="utf-8"))
+    OUTPUT_BUILDINGS.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_BUILDINGS.write_text(content, encoding="utf-8")
+    print("  BUILDINGS: 00_buildings.txt")
+
+
 def build_country_file() -> None:
     """Copy the vanilla AST country file and inject the national spirit + opinion modifier.
 
@@ -251,6 +276,7 @@ def build():
         processed += 1
 
     build_country_file()
+    build_buildings_file()
 
     print(f"\nProcessed {processed} state files")
     if errors:

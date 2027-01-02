@@ -9,15 +9,20 @@ sys.path.insert(0, str(Path(__file__).parent))
 from build import (  # noqa: E402
     ALL_STATES,
     BOOST_STATES,
+    BUILDING_CAP,
+    CAPPED_BUILDINGS,
     COUNTRY_FILE,
     NATIONAL_SPIRIT,
     OP_MANPOWER,
     OP_RESOURCES,
     OPINION_MODIFIER,
+    OUTPUT_BUILDINGS,
     OUTPUT_COUNTRIES,
     OUTPUT_STATES,
     TAG,
+    VANILLA_BUILDINGS,
     VANILLA_STATES,
+    boost_building_caps,
     extract_state_id,
 )
 
@@ -149,7 +154,8 @@ def validate():
                 if " ".join(vanilla_provinces.split()) != " ".join(mod_provinces.split()):
                     errors.append(f"{prefix}: province list differs from vanilla")
         else:
-            warnings.append(f"{prefix}: no matching vanilla file to compare provinces against")
+            # A renamed vanilla file is no longer overridden, so the state loads twice.
+            errors.append(f"{prefix}: no vanilla file with this name, state {sid} would be defined twice")
 
         if not re.search(rf"add_core_of\s*=\s*{TAG}\b", content):
             errors.append(f"{prefix}: missing add_core_of = {TAG}")
@@ -172,6 +178,14 @@ def validate():
                 shared_total += bval
         if shared_total > 25:
             errors.append(f"{prefix}: shared building slots = {shared_total} exceeds max 25")
+
+    # Buildings file: a stale copy lacks buildings that vanilla scripts reference
+    if not OUTPUT_BUILDINGS.exists():
+        errors.append("missing common/buildings/00_buildings.txt")
+    elif OUTPUT_BUILDINGS.read_text(encoding="utf-8") != boost_building_caps(
+        VANILLA_BUILDINGS.read_text(encoding="utf-8")
+    ):
+        errors.append(f"00_buildings.txt: not vanilla with {sorted(CAPPED_BUILDINGS)} capped at {BUILDING_CAP}")
 
     # Country file
     country = OUTPUT_COUNTRIES / COUNTRY_FILE
