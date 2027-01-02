@@ -1,4 +1,4 @@
-version="1.0.0"
+version="1.0.1"
 tags={
 	"Alternative History"
 	"Balance"
@@ -6,4 +6,4 @@ tags={
 }
 name="Australia Overpowered"
 picture="thumbnail.png"
-supported_version="1.19.*"
+supported_version="1.20.*"

@@ -157,13 +157,7 @@ if = {
 	}
 }
 
-add_ideas = CAN_elbows_up
-
-every_country = {
-	add_opinion_modifier = { target = CAN modifier = loves_canada }
-}
-
-if = {
+if = { 
 	limit = { NOT = { has_dlc = "Together for Victory" } }
 	set_cosmetic_tag = CAN_ALY
 }
@@ -174,6 +168,12 @@ if = {
 	set_cosmetic_tag = CAN_UK
 
 	add_to_tech_sharing_group = commonwealth_research
+}
+
+add_ideas = CAN_elbows_up
+
+every_country = {
+	add_opinion_modifier = { target = CAN modifier = loves_canada }
 }
 
 1939.1.1 = {

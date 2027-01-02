@@ -18,8 +18,10 @@ if [ ! -d "$HOI4_MOD_DIR" ]; then
     exit 1
 fi
 
-# Write the outer .mod file with absolute path, reading version from descriptor.mod
+# Write the outer .mod file with absolute path, reading version fields from descriptor.mod
 MOD_VERSION=$(grep '^version=' "$MOD_ROOT/mod/descriptor.mod" | head -1 | sed 's/version=//' | tr -d '"')
+SUPPORTED_VERSION=$(grep '^supported_version=' "$MOD_ROOT/mod/descriptor.mod" | head -1 | sed 's/supported_version=//' | tr -d '"')
+REMOTE_FILE_ID=$(grep '^remote_file_id=' "$MOD_ROOT/mod/descriptor.mod" | head -1 | sed 's/remote_file_id=//' | tr -d '"')
 cat > "$HOI4_MOD_DIR/$MOD_NAME.mod" <<EOF
 version="$MOD_VERSION"
 tags={
@@ -29,8 +31,9 @@ tags={
 }
 name="Canada Overpowered"
 picture="thumbnail.png"
-supported_version="1.17.*"
+supported_version="$SUPPORTED_VERSION"
 path="$DEST"
+remote_file_id="$REMOTE_FILE_ID"
 EOF
 echo "Wrote $MOD_NAME.mod"
 
