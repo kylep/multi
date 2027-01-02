@@ -240,6 +240,7 @@ local POD_NOISE = {
     { 'level=error msg="No identity issued" ', level = "info" } },
   ["agent-platform/ollama"] = { { '^%[GIN%] .- | 200 | .- | HEAD +"/"$' }, { '^%[GIN%] .- | 200 | .- | GET +"/api/tags"$' } },
   ["agent-platform/postgresql"] = { { " LOG:  checkpoint %a+: " } },
+  ["agent-controls/postgres"] = { { " LOG:  checkpoint %a+: " } },
   ["parental-controls/postgres"] = { { " LOG:  checkpoint %a+: " } },
   ["agent-platform/kafka"] = {
     { "^%[[%d%-:, ]+%] INFO %[GroupCoordinator " }, { "^%[[%d%-:, ]+%] INFO %[LogLoader " },
@@ -338,8 +339,8 @@ function shape_pod(tag, ts, record)
     msg = private(msg)
     if not msg then return -1, ts, record end
   end
-  -- DNS names here would reveal what the family looks up.
-  if namespace == "parental-controls" then msg = msg:gsub("[%w_%-]+%.[%w_%.%-]*%a[%w_%.%-]*", "<domain>") end
+  -- DNS names here would reveal what the family or the agents look up.
+  if namespace == "agent-controls" or namespace == "parental-controls" then msg = msg:gsub("[%w_%-]+%.[%w_%.%-]*%a[%w_%.%-]*", "<domain>") end
   -- Query strings carry search text.
   msg = msg:gsub("(/[^%s\"'?]*)%?[^%s\"']+", "%1?<query>")
   -- Credentials first: hiding "pw@host" as an address would leave half a password.
