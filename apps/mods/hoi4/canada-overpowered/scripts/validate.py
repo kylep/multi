@@ -1,9 +1,22 @@
 #!/usr/bin/env python3
-"""Validate the Canada Overpowered mod state files."""
+"""Validate the Canada Overpowered mod output files (run build.py first)."""
 
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from build import (  # noqa: E402
+    BUILDING_CAP,
+    CAPPED_BUILDINGS,
+    COUNTRY_FILE,
+    NATIONAL_SPIRIT,
+    OPINION_MODIFIER,
+    OUTPUT_BUILDINGS,
+    OUTPUT_COUNTRIES,
+    VANILLA_BUILDINGS,
+    boost_building_caps,
+)
 
 SCRIPT_DIR = Path(__file__).parent
 MOD_DIR = SCRIPT_DIR.parent / "mod"
@@ -169,6 +182,9 @@ def validate():
                 m_norm = " ".join(mod_provinces.split())
                 if v_norm != m_norm:
                     errors.append(f"{prefix}: province list differs from vanilla")
+        else:
+            # A renamed vanilla file is no longer overridden, so the state loads twice.
+            errors.append(f"{prefix}: no vanilla file with this name, state {sid} would be defined twice")
 
         # CAN core check
         has_can_core = bool(re.search(r"add_core_of\s*=\s*CAN", content))
@@ -182,7 +198,7 @@ def validate():
             if not re.search(r"manpower\s*=\s*10000000", content):
                 errors.append(f"{prefix}: expected manpower = 10000000")
             # Check resources exist
-            for res in ["oil", "aluminium", "rubber", "tungsten", "steel", "chromium"]:
+            for res in ["oil", "aluminium", "rubber", "tungsten", "steel", "chromium", "coal"]:
                 if not re.search(rf"{res}\s*=\s*500", content):
                     errors.append(f"{prefix}: expected {res} = 500")
 
@@ -196,6 +212,27 @@ def validate():
                 shared_total += bval
         if shared_total > 25:
             errors.append(f"{prefix}: shared building slots = {shared_total} exceeds max 25")
+
+    # Buildings file: a stale copy lacks buildings that vanilla scripts reference
+    if not OUTPUT_BUILDINGS.exists():
+        errors.append("missing common/buildings/00_buildings.txt")
+    elif OUTPUT_BUILDINGS.read_text(encoding="utf-8") != boost_building_caps(
+        VANILLA_BUILDINGS.read_text(encoding="utf-8")
+    ):
+        errors.append(f"00_buildings.txt: not vanilla with {sorted(CAPPED_BUILDINGS)} capped at {BUILDING_CAP}")
+
+    # Country file
+    country = OUTPUT_COUNTRIES / COUNTRY_FILE
+    if not country.exists():
+        errors.append(f"missing history/countries/{COUNTRY_FILE}")
+    else:
+        text = country.read_text(encoding="utf-8-sig")
+        if text.count("{") != text.count("}"):
+            errors.append(f"{COUNTRY_FILE}: unbalanced braces")
+        if not re.search(rf"^add_ideas\s*=\s*{NATIONAL_SPIRIT}\s*$", text, flags=re.MULTILINE):
+            errors.append(f"{COUNTRY_FILE}: missing add_ideas = {NATIONAL_SPIRIT}")
+        if OPINION_MODIFIER not in text:
+            errors.append(f"{COUNTRY_FILE}: missing {OPINION_MODIFIER} opinion modifier")
 
     # Summary
     print(f"Validated {len(found_ids)} state files")

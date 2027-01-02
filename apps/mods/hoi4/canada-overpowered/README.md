@@ -14,18 +14,18 @@ A Hearts of Iron 4 mod that makes Canada the most powerful nation in the game.
 
 ## Building the mod
 
-The build script copies vanilla state files from your Steam install and applies modifications:
+The build script copies vanilla state, country and building files from your Steam install and applies modifications. Re-run it after every HOI4 patch, because stale copies of changed vanilla files cause load errors:
 
 ```bash
 python3 scripts/build.py
 ```
 
 Vanilla files are read from:
-`~/Library/Application Support/Steam/steamapps/common/Hearts of Iron IV/history/states/`
+`~/Library/Application Support/Steam/steamapps/common/Hearts of Iron IV/` (`history/` and `common/buildings/`)
 
 ## Validating
 
-Run the validation script to check all state files for correctness:
+Run the validation script to check the state, country and building files for correctness. It fails if a vanilla state file was renamed or the buildings file is out of date:
 
 ```bash
 python3 scripts/validate.py

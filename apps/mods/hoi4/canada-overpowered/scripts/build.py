@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Build the Canada Overpowered mod by copying and modifying vanilla HOI4 state files."""
+"""Build the Canada Overpowered mod by copying and modifying vanilla HOI4 files.
+
+Reads vanilla state, country and building files from the Steam install, applies
+the OP modifications, and writes the results into mod/. Re-run after a game
+patch to re-absorb vanilla changes.
+"""
 
 import os
 import re
@@ -10,9 +15,19 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).parent
 MOD_DIR = SCRIPT_DIR.parent / "mod"
 OUTPUT_STATES = MOD_DIR / "history" / "states"
+OUTPUT_COUNTRIES = MOD_DIR / "history" / "countries"
+OUTPUT_BUILDINGS = MOD_DIR / "common" / "buildings" / "00_buildings.txt"
 
 # macOS Steam path
-VANILLA_STATES = Path.home() / "Library" / "Application Support" / "Steam" / "steamapps" / "common" / "Hearts of Iron IV" / "history" / "states"
+VANILLA_ROOT = Path.home() / "Library" / "Application Support" / "Steam" / "steamapps" / "common" / "Hearts of Iron IV"
+VANILLA_STATES = VANILLA_ROOT / "history" / "states"
+VANILLA_COUNTRIES = VANILLA_ROOT / "history" / "countries"
+VANILLA_BUILDINGS = VANILLA_ROOT / "common" / "buildings" / "00_buildings.txt"
+
+TAG = "CAN"
+COUNTRY_FILE = "CAN - Canada.txt"
+NATIONAL_SPIRIT = "CAN_elbows_up"
+OPINION_MODIFIER = "loves_canada"
 
 # State IDs by category
 CANADIAN_STATES = {276, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 682, 683, 739, 740, 860, 861, 862, 863, 864, 865, 866, 867}
@@ -33,9 +48,13 @@ OP_RESOURCES = {
     "tungsten": 500,
     "steel": 500,
     "chromium": 500,
+    "coal": 500,
 }
 
 OP_MANPOWER = 10000000
+
+CAPPED_BUILDINGS = {"arms_factory", "industrial_complex", "dockyard"}
+BUILDING_CAP = 50
 
 
 def find_vanilla_file(state_id: int) -> Path | None:
@@ -168,6 +187,64 @@ def boost_state(content: str) -> str:
     return content
 
 
+def boost_building_caps(content: str) -> str:
+    """Raise state_max to BUILDING_CAP for each of CAPPED_BUILDINGS."""
+    for name in sorted(CAPPED_BUILDINGS):
+        # A building's block closes at the first single-tab brace.
+        pattern = rf"(^\t{name}\s*=\s*\{{(?:(?!^\t\}}).)*?\bstate_max\s*=\s*)\d+"
+        content, count = re.subn(pattern, rf"\g<1>{BUILDING_CAP}", content, flags=re.MULTILINE | re.DOTALL)
+        if count != 1:
+            print(f"ERROR: expected one state_max for {name} in 00_buildings.txt, found {count}")
+            sys.exit(1)
+    return content
+
+
+def build_buildings_file() -> None:
+    """Copy the vanilla buildings file with the factory and dockyard caps raised."""
+    content = boost_building_caps(VANILLA_BUILDINGS.read_text(encoding="utf-8"))
+    OUTPUT_BUILDINGS.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT_BUILDINGS.write_text(content, encoding="utf-8")
+    print("  BUILDINGS: 00_buildings.txt")
+
+
+def build_country_file() -> None:
+    """Copy the vanilla CAN country file and inject the national spirit + opinion modifier.
+
+    The injection goes right before the '1939.1.1 = {' block so it applies at
+    the 1936 start regardless of DLC. Vanilla line endings and BOM are kept.
+    """
+    src = VANILLA_COUNTRIES / COUNTRY_FILE
+    if not src.exists():
+        print(f"ERROR: vanilla country file not found: {src}")
+        sys.exit(1)
+
+    raw = src.read_bytes()
+    text = raw.decode("utf-8")
+    newline = "\r\n" if "\r\n" in text else "\n"
+
+    if NATIONAL_SPIRIT in text:
+        print(f"  COUNTRY: {COUNTRY_FILE} (already patched?)")
+    else:
+        marker = re.search(r"^1939\.1\.1\s*=\s*\{", text, flags=re.MULTILINE)
+        if not marker:
+            print(f"ERROR: could not find the 1939.1.1 block in {COUNTRY_FILE}")
+            sys.exit(1)
+        injection = newline.join([
+            f"add_ideas = {NATIONAL_SPIRIT}",
+            "",
+            "every_country = {",
+            f"\tadd_opinion_modifier = {{ target = {TAG} modifier = {OPINION_MODIFIER} }}",
+            "}",
+            "",
+            "",
+        ])
+        text = text[: marker.start()] + injection + text[marker.start():]
+        print(f"  COUNTRY: {COUNTRY_FILE}")
+
+    OUTPUT_COUNTRIES.mkdir(parents=True, exist_ok=True)
+    (OUTPUT_COUNTRIES / COUNTRY_FILE).write_bytes(text.encode("utf-8"))
+
+
 def build():
     """Main build function."""
     if not VANILLA_STATES.exists():
@@ -204,6 +281,9 @@ def build():
 
         output_file.write_text(content, encoding="utf-8")
         processed += 1
+
+    build_country_file()
+    build_buildings_file()
 
     print(f"\nProcessed {processed} state files")
     if errors:
